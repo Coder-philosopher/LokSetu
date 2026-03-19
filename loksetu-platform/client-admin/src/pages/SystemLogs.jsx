@@ -1,0 +1,253 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  FileText, RefreshCw, Clock, AlertTriangle, Info, CheckCircle,
+  Database, Shield, Globe, Filter, ChevronDown, Lock, Activity
+} from 'lucide-react';
+
+const API = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+
+const levelConfig = {
+  ERROR: { bg: 'bg-red-50', border: 'border-red-200', text: 'text-red-700', icon: AlertTriangle, dot: 'bg-red-500' },
+  WARN: { bg: 'bg-amber-50', border: 'border-amber-200', text: 'text-amber-700', icon: AlertTriangle, dot: 'bg-amber-500' },
+  INFO: { bg: 'bg-blue-50', border: 'border-blue-200', text: 'text-blue-700', icon: Info, dot: 'bg-blue-500' },
+  SUCCESS: { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', icon: CheckCircle, dot: 'bg-emerald-500' },
+};
+
+const SystemLogs = () => {
+  const { t } = useTranslation();
+  const [logs, setLogs] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [ipData, setIpData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('logs');
+  const [filterLevel, setFilterLevel] = useState('ALL');
+
+  const fetchData = useCallback(async () => {
+    try {
+      const [logsRes, txRes, ipRes] = await Promise.all([
+        fetch(`${API}/api/v1/system/logs?limit=100`),
+        fetch(`${API}/api/v1/system/transactions?limit=50`),
+        fetch(`${API}/api/v1/system/ip-tracking?limit=50`),
+      ]);
+      if (logsRes.ok) setLogs((await logsRes.json()).logs || []);
+      if (txRes.ok) {
+        const txData = await txRes.json();
+        setTransactions(txData.dbTransactions || []);
+      }
+      if (ipRes.ok) setIpData((await ipRes.json()).data || []);
+    } catch (e) {
+      console.warn('System data fetch failed:', e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+    const interval = setInterval(fetchData, 30000);
+    return () => clearInterval(interval);
+  }, [fetchData]);
+
+  const filteredLogs = filterLevel === 'ALL' ? logs : logs.filter(l => l.level === filterLevel);
+
+  const tabs = [
+    { key: 'logs', label: t('systemLogs.systemLogs'), icon: FileText },
+    { key: 'transactions', label: t('systemLogs.voteTransactions'), icon: Lock },
+    { key: 'ip', label: t('systemLogs.ipTracking'), icon: Globe },
+  ];
+
+  return (
+    <div className="space-y-5 animate-fade-in">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="section-title">{t('systemLogs.title')}</h2>
+          <p className="text-sm text-dash-text-secondary mt-2">{t('systemLogs.subtitle')}</p>
+        </div>
+        <button onClick={fetchData} className="btn-secondary text-sm px-4 py-2">
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> {t('systemLogs.refresh')}
+        </button>
+      </div>
+
+      {/* Tab Bar */}
+      <div className="dash-card px-1 py-1 flex gap-1">
+        {tabs.map(t => (
+          <button
+            key={t.key}
+            onClick={() => setActiveTab(t.key)}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+              activeTab === t.key
+                ? 'bg-dash-primary text-white shadow-sm'
+                : 'text-dash-text-secondary hover:bg-slate-100'
+            }`}
+          >
+            <t.icon size={15} />
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* System Logs Tab */}
+      {activeTab === 'logs' && (
+        <>
+          {/* Filter */}
+          <div className="dash-card px-4 py-3 flex items-center gap-2 flex-wrap">
+            <Filter size={16} className="text-dash-text-secondary" />
+            <span className="text-sm font-semibold text-dash-text-secondary mr-2">{t('systemLogs.level')}:</span>
+            {['ALL', 'ERROR', 'WARN', 'INFO'].map(f => (
+              <button
+                key={f}
+                onClick={() => setFilterLevel(f)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  filterLevel === f ? 'bg-dash-primary text-white' : 'bg-slate-100 text-dash-text-secondary hover:bg-slate-200'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+            <span className="ml-auto text-xs text-dash-text-secondary">{filteredLogs.length} {t('systemLogs.entries')}</span>
+          </div>
+
+          {/* Logs List */}
+          {filteredLogs.length === 0 ? (
+            <div className="dash-card p-12 text-center">
+              <FileText size={36} className="mx-auto text-dash-muted mb-3" />
+              <p className="text-dash-text-secondary text-sm">{t('systemLogs.noLogs')}</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {filteredLogs.map((log, i) => {
+                const cfg = levelConfig[log.level] || levelConfig.INFO;
+                const LogIcon = cfg.icon;
+                return (
+                  <div key={i} className={`dash-card p-4 ${cfg.bg} border ${cfg.border} hover:shadow-sm transition`}>
+                    <div className="flex items-start gap-3">
+                      <LogIcon size={16} className={`${cfg.text} mt-0.5 shrink-0`} />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className={`text-xs font-bold ${cfg.text}`}>{log.level}</span>
+                          <span className="text-xs text-dash-text-secondary font-medium">{log.source}</span>
+                          <span className="ml-auto text-xs text-dash-muted">
+                            {new Date(log.created_at).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-sm text-dash-text">{log.message}</p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Vote Transactions Tab */}
+      {activeTab === 'transactions' && (
+        <div className="dash-card overflow-hidden">
+          <div className="p-5 border-b border-dash-border bg-slate-50 flex items-center gap-3">
+            <Lock size={18} className="text-dash-primary" />
+            <div>
+              <h3 className="font-bold text-dash-text text-sm">{t('systemLogs.blockchainVoteTx')}</h3>
+              <p className="text-xs text-dash-text-secondary">{t('systemLogs.blockchainVoteTxDesc')}</p>
+            </div>
+            <span className="ml-auto badge-blue">{transactions.length} {t('systemLogs.records')}</span>
+          </div>
+          {transactions.length === 0 ? (
+            <div className="p-12 text-center">
+              <Database size={36} className="mx-auto text-dash-muted mb-3" />
+              <p className="text-dash-text-secondary text-sm">{t('systemLogs.noVoteTx')}</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-dash-border">
+                    <th className="text-left px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('systemLogs.voterEpic')}</th>
+                    <th className="text-left px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('analytics.candidate')}</th>
+                    <th className="text-left px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('systemLogs.txHash')}</th>
+                    <th className="text-left px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('systemLogs.booth')}</th>
+                    <th className="text-left px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('systemLogs.timestamp')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-dash-border">
+                  {transactions.map((tx, i) => (
+                    <tr key={i} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-5 py-3 font-mono font-semibold text-dash-text">{tx.voter_epic_id}</td>
+                      <td className="px-5 py-3">
+                        <span className="font-medium text-dash-text">{tx.candidate_name || '-'}</span>
+                        {tx.party && <span className="text-xs text-dash-text-secondary ml-2">({tx.party})</span>}
+                      </td>
+                      <td className="px-5 py-3 font-mono text-xs text-dash-accent">
+                        {tx.tx_hash ? tx.tx_hash.substring(0, 16) + '...' : '-'}
+                      </td>
+                      <td className="px-5 py-3 text-dash-text-secondary">{tx.booth_location || '-'}</td>
+                      <td className="px-5 py-3 text-xs text-dash-text-secondary">
+                        {tx.created_at ? new Date(tx.created_at).toLocaleString() : '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* IP Tracking Tab */}
+      {activeTab === 'ip' && (
+        <div className="dash-card overflow-hidden">
+          <div className="p-5 border-b border-dash-border bg-slate-50 flex items-center gap-3">
+            <Globe size={18} className="text-purple-600" />
+            <div>
+              <h3 className="font-bold text-dash-text text-sm">{t('systemLogs.ipAddressTracking')}</h3>
+              <p className="text-xs text-dash-text-secondary">{t('systemLogs.ipTrackingDesc')}</p>
+            </div>
+            <span className="ml-auto badge-blue">{ipData.length} {t('systemLogs.uniqueIPs')}</span>
+          </div>
+          {ipData.length === 0 ? (
+            <div className="p-12 text-center">
+              <Globe size={36} className="mx-auto text-dash-muted mb-3" />
+              <p className="text-dash-text-secondary text-sm">{t('systemLogs.noIPData')}</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-dash-border">
+                    <th className="text-left px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('systemLogs.ipAddress')}</th>
+                    <th className="text-right px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('systemLogs.requestCount')}</th>
+                    <th className="text-left px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('systemLogs.lastSeen')}</th>
+                    <th className="text-left px-5 py-3 text-xs font-bold text-dash-text-secondary uppercase">{t('systemLogs.riskLevel')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-dash-border">
+                  {ipData.map((ip, i) => {
+                    const count = parseInt(ip.request_count);
+                    const risk = count > 100 ? 'HIGH' : count > 30 ? 'MEDIUM' : 'LOW';
+                    const riskBadge = risk === 'HIGH' ? 'badge-red' : risk === 'MEDIUM' ? 'badge-amber' : 'badge-green';
+                    return (
+                      <tr key={i} className="hover:bg-slate-50 transition-colors">
+                        <td className="px-5 py-3 font-mono font-semibold text-dash-text">{ip.ip_address}</td>
+                        <td className="px-5 py-3 text-right font-bold text-dash-text">{ip.request_count}</td>
+                        <td className="px-5 py-3 text-xs text-dash-text-secondary">
+                          {ip.last_seen ? new Date(ip.last_seen).toLocaleString() : '-'}
+                        </td>
+                        <td className="px-5 py-3">
+                          <span className={riskBadge}>{risk}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default SystemLogs;
